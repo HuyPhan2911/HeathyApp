@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "1090019735622",
+    "firebase_url": "https://ironfit-3d5f8-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "ironfit-3d5f8",
+    "storage_bucket": "ironfit-3d5f8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1090019735622:android:94b9aac437fd0d21f5f247",
+        "android_client_info": {
+          "package_name": "com.example.fitapp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBj6m84UVgqi5MWsk6E8ipl85CxLML1drw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

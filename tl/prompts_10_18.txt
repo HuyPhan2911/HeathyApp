@@ -1,0 +1,337 @@
+IRONFIT
+Android Fitness App — Phase 2
+Prompts 10 – 18: Firebase Auth • Bug Fixes • New Features
+🔐 Firebase Auth  •  🛠 Fix Bugs  •  ⏱ Timer  •  🤖 IronBot v2  •  📊 Progress
+🔐 PROMPT 10 — Firebase Authentication
+Tích hợp Firebase Auth vào IronFit: Login, Register, Google Sign-In, Logout.
+SETUP (google-services.json đã có):
+implementation("com.google.firebase:firebase-auth-ktx")
+implementation("com.google.firebase:firebase-firestore-ktx")
+implementation("com.google.firebase:firebase-storage-ktx")
+AUTH FEATURES:
+Email/Password Login & Register
+Google Sign-In
+Quên mật khẩu (reset qua email)
+Logout + xóa session
+SplashScreen.kt (update)
+// Kiểm tra FirebaseAuth.currentUser
+// Đã login → Home | Chưa → LoginScreen
+LoginScreen.kt
+Background gradient tối #0A0A0F → #1A1A27. Card glassmorphism chứa form:
+TextField Email (icon email, outlined style tối)
+TextField Password (icon lock, toggle show/hide)
+Button "Đăng nhập" (gradient cam #FF6B35)
+Divider "HOỎC" + Button "Đăng nhập với Google"
+Text "Quên mật khẩu?" → ForgotPasswordScreen
+Text "Chưa có tài khoản? Đăng ký" → RegisterScreen
+Loading overlay + hiển thị lỗi thân thiện
+RegisterScreen.kt
+Fields: Tên hiển thị, Email, Password, Confirm Password
+Validate realtime: email hợp lệ, password >= 8 ký tự, confirm trùng khớp
+Sau đăng ký → tạo document user trên Firestore → auto login
+DATA MODEL — Firestore
+users/{uid}/
+  displayName: String
+  email: String
+  photoUrl: String?
+  createdAt: Timestamp
+  height: Float
+  weight: Float
+  age: Int
+  gender: String
+  goal: String        // MUSCLE_GAIN / FAT_LOSS / MAINTAIN
+  level: String       // BEGINNER / INTERMEDIATE / ADVANCED
+  workoutDaysPerWeek: Int
+AuthViewModel.kt
+fun loginWithEmail(email: String, password: String)
+fun loginWithGoogle(idToken: String)
+fun register(name: String, email: String, password: String)
+fun sendPasswordReset(email: String)
+fun logout()
+// State: AuthUiState (Idle, Loading, Success, Error)
+// Dùng StateFlow + sealed class
+AuthRepository.kt
+Wrap Firebase calls trong Flow/suspend functions
+Error mapping: FirebaseAuthException → thông báo tiếng Việt
+OUTPUT FILES:
+LoginScreen.kt | RegisterScreen.kt | ForgotPasswordScreen.kt
+AuthViewModel.kt | AuthRepository.kt | AuthUiState.kt
+Firestore Security Rules (chỉ user đọc/ghi data của chính họ)
+🔴 PROMPT 11 — Fix Lỗi IronBot (API Error Handling)
+Fix chatbot hiển lỗi hệ thống màu đỏ → thông báo thân thiện tiếng Việt.
+1. Sealed class lỗi
+sealed class AIResult<T> {
+  data class Success<T>(val data: T) : AIResult<T>()
+  data class Error<T>(val type: ErrorType, val msg: String) : AIResult<T>()
+}
+enum class ErrorType {
+  NETWORK, API_KEY_INVALID, RATE_LIMIT, SERVER_ERROR, TIMEOUT, UNKNOWN
+}
+2. Map lỗi → tiếng Việt
+NETWORK        → "Không có kết nối mạng. Kiểm tra WiFi/4G nhé"
+API_KEY_INVALID → "Lỗi cấu hình. Liên hệ hỗ trợ"
+RATE_LIMIT      → "IronBot đang bận, thử lại sau 1 phút nhé!"
+SERVER_ERROR    → "Máy chủ đang bảo trì, thử lại sau"
+TIMEOUT         → "Kết nối chậm quá, thử lại nhé!"
+3. UI Error Bubble
+Bubble lỗi màu vàng #FFB300 với icon ⚠️
+Nút “Thử lại” bên dưới bubble lỗi
+Retry logic: tự động retry 1 lần khi TIMEOUT/SERVER_ERROR
+Kiểm tra mạng trước khi gửi (ConnectivityManager)
+4. OkHttpClient config
+.connectTimeout(30, TimeUnit.SECONDS)
+.readTimeout(60, TimeUnit.SECONDS)
+.addInterceptor(HttpLoggingInterceptor())
+OUTPUT FILES:
+AIRepository.kt | ChatViewModel.kt | AIChatScreen.kt | NetworkModule.kt
+🎚️ PROMPT 12 — Fix Slider Validation (BMI Calculator)
+Thêm giới hạn hợp lý cho slider và cải thiện UX.
+1. Giới hạn Slider
+Cân nặng : min=30kg,  max=200kg, step=0.5kg
+Chiều cao  : min=100cm, max=250cm, step=1cm
+Tuổi        : min=10,    max=100,   step=1
+Vòng đo      : min=40cm,  max=200cm, step=0.5cm
+2. SmartSlider Component
+@Composable fun SmartSlider(
+  value: Float, onValueChange: (Float) -> Unit,
+  min: Float, max: Float, step: Float,
+  label: String, unit: String,
+  warningRange: ClosedFloatingPointRange<Float>? = null,
+  dangerRange: ClosedFloatingPointRange<Float>? = null
+)
+// Track đổi màu: bình thường #FF6B35 | cảnh báo #FFB300 | nguy hiểm #FF1744
+// Hiển thị value realtime + haptic feedback
+3. Validation Cross-field
+Nếu cân nặng/chiều cao cho BMI > 50 → hiện warning
+Body Fat: nếu vòng bụng > chiều cao → hiện lỗi
+BMI Gauge animate: animateFloatAsState với tween(600ms)
+4. Nhập bằng bàn phím
+Nút bàn phím bên cạnh slider để nhập chính xác
+TextField + NumberKeyboard, validate khi mất focus
+OUTPUT FILES:
+SmartSlider.kt | CalculatorScreen.kt (updated) | BMIGauge.kt
+✅ PROMPT 13 — Snackbar Feedback + UX Improvements
+Thêm feedback UI cho tất cả thao tác quan trọng.
+1. Custom Snackbar System
+// Loại Snackbar:
+SUCCESS : nền xanh #00E676, icon ✓, auto dismiss 3s
+ERROR   : nền đỏ #FF1744, icon ✗, có nút "Thử lại"
+INFO    : nền cyan #00F5FF, icon ⓘ
+WARNING : nền vàng #FFB300, icon ⚠
+object SnackbarManager {
+  val messages = MutableSharedFlow<SnackbarMessage>()
+  suspend fun show(msg: SnackbarMessage) { messages.emit(msg) }
+}
+2. Nơi cần thêm feedback
+ProgressScreen — Lưu cân nặng → SUCCESS: "Đã lưu cân nặng 75kg ✓"
+Calculator — Lưu kết quả → SUCCESS: "Đã lưu chỉ số BMI 22.5"
+WorkoutScreen — Hoàn thành bài → SUCCESS: "Hoàn thành! 💪"
+Firebase sync → INFO "Đang đồng bộ..." → SUCCESS / ERROR offline
+3. Celebration Bottom Sheet
+Confetti animation (Lottie) khi hoàn thành buổi tập
+Thống kê: thời gian, calories, volume
+Nút “Chiả kết quả” + “Về trang chủ”
+4. Loading States
+Button khi loading: hiện CircularProgressIndicator thay text
+Disable button khi đang xử lý (tránh double-click)
+Skeleton loading cho list/card
+OUTPUT FILES:
+IronFitSnackbar.kt | SnackbarManager.kt | cập nhật tất cả screens liên quan
+⏱ PROMPT 14 — Workout Timer + Log Kết Quả
+Thêm Timer, đếm giờ nghỉ, và log kết quả tập luyện thực tế.
+1. WorkoutSessionScreen.kt
+Top: Tên buổi tập + Stopwatch đếm lên
+Main card: GIF bài tập + Set hiện tại / tổng + nhập kg & reps
+Rest Timer: Countdown giữa sets, +15s/-15s, rụng điện thoại khi hết giờ
+Navigation: Previous / Next exercise
+Nút “Kết thúc buổi tập”
+2. RestTimerComposable.kt
+// Circular countdown với animation
+// Màu: xanh → vàng (15s cuối) → đỏ (5s cuối)
+// Auto start sau khi complete set | Skip button
+3. Data Models
+data class SetLog(
+  val setNumber: Int,
+  val weightKg: Float,
+  val reps: Int,
+  val completedAt: Long,
+  val restTimeSeconds: Int
+)
+data class WorkoutSessionLog(
+  val id: String,
+  val workoutPlanId: String,
+  val startTime: Long,
+  val endTime: Long,
+  val exercises: List<ExerciseLog>,
+  val totalVolumeKg: Float,
+  val caloriesBurned: Int
+)
+4. Personal Records Detection
+So sánh weight mỗi set với lịch sử
+Nếu PR mới → animation "NEW PR! 🏆"
+Lưu PR vào Room + Firestore
+5. State Machine
+IDLE → EXERCISING → RESTING → COMPLETED
+// Timer dùng Flow + ticker
+// Auto-save sau mỗi set (tránh mất data)
+OUTPUT FILES:
+WorkoutSessionScreen.kt | RestTimerComposable.kt | WorkoutSessionViewModel.kt | SetLogInput.kt
+📅 PROMPT 15 — Workout History Calendar
+Cải thiện calendar: click vào ngày → xem chi tiết buổi tập.
+1. GitHub-style Heatmap (cải tiến)
+// Màu cell theo intensity:
+Không tập   : #1A1A27
+Nhẹ < 30ph  : #FF6B3540
+Vừa 30-60ph : #FF6B3580
+Nhiều > 60ph : #FF6B35
+// Swipe ngang → tháng trước/sau
+2. Workout Detail Bottom Sheet
+Header: Thứ, ngày tháng năm
+Stats row: ⏱ thời gian | 🔥 calories | 📦 volume
+Danh sách bài đã tập với sets/reps/kg thực tế
+Nút “Tập lại buổi này” → reload workout plan
+3. Monthly Summary Card
+Tổng số buổi tập, tổng thời gian, streak dài nhất
+Bài tập yêu thích (nhiều nhất)
+So sánh với tháng trước (% thay đổi)
+4. Filter
+Lọc: Tất cả / Cardio / Strength / Flexibility
+Xem: Tháng / 3 tháng / 6 tháng / Năm
+OUTPUT FILES:
+WorkoutCalendarHeatmap.kt | WorkoutDetailSheet.kt | WorkoutHistoryViewModel.kt
+🎯 PROMPT 16 — Goal-Based Auto Calculator + Push Notifications
+Thiết lập mục tiêu tự động tính Macro/TDEE và thông báo nhắc nhở.
+1. GoalSetupScreen.kt
+// Step 1: Chọn mục tiêu chính (card lớn + icon):
+[🔥 Giảm mỡ]  — "Đốt mỡ, lộ múi"
+[💪 Tăng cơ]  — "To khỏe, mạnh mẽ"
+[⚖️ Duy trì] — "Giữ form hiện tại"
+[❤️ Sức khỏe] — "Cải thiện thể trạng"
+// Step 2: Thiết lập target → AUTO CALCULATE:
+// TDEE + Calorie target (deficit/surplus 300-500 kcal)
+// Macro split phù hợp + số buổi tập/tuần đề xuất
+2. Kết quả hiển thị
+"Dể đạt mục tiêu trong 12 tuần, bạn cần:
+ 🍽️ 1,850 kcal/ngày
+ 🥩 Protein: 150g | 🍚 Carb: 200g | 🥑 Fat: 55g
+ 🏋️ 4 buổi tập/tuần"
+3. Push Notifications (WorkManager)
+// NotificationWorker.kt:
+Nhắc tập   : "Hôm nay là ngày tập! 💪"
+Nhắc nước : mỗi 2 tiếng (8am-8pm)
+Streak    : "Bạn có streak 5 ngày! 🔥"
+Weekly    : Chủ nhật 8pm — tổng kết tuần
+4. NotificationSettingsScreen.kt
+Toggle từng loại thông báo
+Chọn giờ nhắc tập (TimePicker)
+Chọn ngày tập trong tuần (multi-select)
+Preview notification
+OUTPUT FILES:
+GoalSetupScreen.kt | GoalCalculator.kt | NotificationWorker.kt | NotificationSettingsScreen.kt
+🏋️ PROMPT 17 — Exercise Library v2 (GIF + Smart Filter)
+Nâng cấp thư viện bài tập với GIF, bộ lọc nâng cao và offline cache.
+1. Exercise Model mở rộng
+data class Exercise(
+  val id: String,
+  val nameVI: String,
+  val nameEN: String,
+  val gifUrl: String,
+  val targetMuscle: MuscleGroup,
+  val secondaryMuscles: List<MuscleGroup>,
+  val equipment: Equipment,
+  val difficulty: Difficulty,
+  val instructions: List<String>,
+  val commonMistakes: List<String>,
+  val tips: List<String>,
+  val caloriesPerMinute: Float,
+  val videoUrl: String?
+)
+enum class Equipment {
+  BARBELL, DUMBBELL, MACHINE, CABLE, BODYWEIGHT,
+  RESISTANCE_BAND, KETTLEBELL, NO_EQUIPMENT
+}
+2. Smart Filter System
+Nhóm cơ: multi-select chips
+Equipment: multi-select (BODYWEIGHT cho tập nhà)
+Difficulty: slider 1-3
+FilterBottomSheet.kt: Apply/Reset + “Tìm thấy 23 bài” realtime
+3. GIF Loading với Coil
+AsyncImage(
+  model = ImageRequest.Builder(context)
+    .data(exercise.gifUrl)
+    .crossfade(true)
+    .placeholder(R.drawable.exercise_placeholder)
+    .error(R.drawable.exercise_error)
+    .build()
+)
+// Fallback đẹp khi ảnh lỗi: icon + tên bài
+// Shimmer effect khi loading
+4. Exercise Detail v2
+Tab: Hướng dẫn | Kỹ thuật | Ghi chú
+Bước hướng dẫn: numbered list có animation
+"Cơ bắp liên quan" dạng body map highlight
+History: đã tập bao nhiêu lần, PR
+OUTPUT FILES:
+ExerciseRepository.kt (API + Room cache) | ExerciseFilterSheet.kt | ExerciseCard.kt | ExerciseDetailScreen.kt v2
+🤖 PROMPT 18 — IronBot v2 (Context-Aware AI)
+Nâng cấp IronBot biết chỉ số của user và tư vấn cá nhân hóa.
+1. Context Injection
+fun buildUserContext(user: User, metrics: BodyMetrics): String {
+  return """
+  THÔNG TIN NGƯờI DÜNG:
+  - Tên: ${user.displayName}
+  - Tuổi: ${user.age}, Giới tính: ${user.gender}
+  - Chiều cao: ${metrics.height}cm, Cân nặng: ${metrics.weight}kg
+  - BMI: ${metrics.bmi} (${metrics.bmiCategory})
+  - % Mỡ cơ thể: ${metrics.bodyFatPercent}%
+  - TDEE: ${metrics.tdee} kcal/ngày
+  - Mục tiêu: ${user.goal}
+  - Streak hiện tại: ${user.currentStreak} ngày
+  """
+}
+2. System Prompt v2
+"Bạn là IronBot - huấn luyện viên AI của IronFit.
+LuÔN cá nhân hóa dựa trên dữ liệu thực của họ.
+VD: BMI=27 → đề xuất giảm mỡ trước khi tăng cơ.
+Streak=0 → khựch lê và tạo plan đơn giản để bắt đầu.
+Trả lời tiếng Việt, ngắn gọn (<200 từ), thêm emoji."
+3. Quick Action Chips
+["📊 Phân tích chỉ số của tôi",
+ "🏋️ Tạo lịch tập tuần này",
+ "🍽️ Gợi ý thực đơn hôm nay",
+ "💪 Bài tập cho người mới",
+ "❓ Cách tập Squat đúng"]
+// Khi tap chip → auto send message đó
+4. Chat History Persistence
+Lưu chat history vào Room (last 50 messages)
+Sync lên Firestore
+Clear history button
+5. Streaming Response (SSE)
+// Dùng OkHttp EventSource để stream
+// Hiển thị text gõ từng chữ (như ChatGPT typing)
+OUTPUT FILES:
+AIChatScreen.kt v2 | ChatViewModel.kt v2 | AIRepository.kt v2 (streaming) | MessageEntity.kt
+💡 Tips Sử Dụng Prompts 10-18
+Thứ tự ưu tiên:
+Fix bugs trước khi thêm feature mới!
+Bước 1 — 10 (Firebase Auth) → app có login/logout
+Bước 2 — 11, 12, 13 (Fix bugs) → app ổn định
+Bước 3 — 14, 15 (Timer + Calendar) → core workout feature
+Bước 4 — 16, 17, 18 (Goals + Library + AI v2) → polish
+Firestore Security Rules — thêm vào cuối Prompt 10:
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId}/{document=**} {
+      allow read, write: if request.auth != null
+                         && request.auth.uid == userId;
+    }
+  }
+}
+Lưu ý quan trọng:
+KHÔNG commit google-services.json lên Git public
+KHÔNG commit API key Anthropic lên Git
+Lưu API key trong local.properties → đọ qua BuildConfig
+Offline mode: Room cache dữ liệu, sync khi có mạng
+Test trên thiết bị thật, không chỉ Emulator
+IronFit Phase 2 • Happy Coding! 💪🔥
